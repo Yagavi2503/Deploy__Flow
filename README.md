@@ -4,6 +4,14 @@
 
 [Local exercise](#local-exercise) · [Release decisions](#release-decisions) · [Cluster exercise](#cluster-exercise)
 
+## Choose a scenario
+
+| What are you trying to understand? | Try this | Evidence to look for |
+|---|---|---|
+| The health endpoint is green. Is the right version running? | Run `python3 demo.py` | The wrong revision fails despite HTTP 200. |
+| A release feels slow. Did it miss the latency target? | Run `python3 gate.py history` after a local deployment | Compare p95_ms and budget_ms on the accepted or rejected event. |
+| The deployment timed out. Did it recover? | Follow the cluster exercise below | Look for rolled_back, rollback_failed or no_baseline after the failed candidate. |
+
 ## Local exercise
 
 Use Python 3.11+ from the repository root. No dependencies, Docker daemon or cloud account required for this path.
