@@ -1,22 +1,58 @@
 # DeployFlow
 
-A release pipeline that tests a Python API, tags an image with the Git revision, loads it into a local Kubernetes cluster and waits for two ready replicas. GitHub Actions runs the pipeline on a temporary runner. No registry credentials or production cluster required.
+**What if Kubernetes reports a successful rollout but the pod serves the wrong revision?** DeployFlow checks the response body and latency of the running API before accepting a release. A SQLite journal preserves the observations and recovery outcome.
 
-## Try it
+[Local exercise](#local-exercise) · [Release decisions](#release-decisions) · [Cluster exercise](#cluster-exercise)
 
-Use a clean Git checkout, Python 3.10+, Bash, Docker, kind and kubectl. Start Docker first.
+## Local exercise
+
+Use Python 3.11+ from the repository root. No dependencies, Docker daemon or cloud account required for this path.
 
 ```sh
 python3 -m unittest -v
-kind create cluster --name deployflow
-bash deploy.sh
-kubectl --context kind-deployflow port-forward deployment/deployflow 8080:8080
+python3 demo.py
 ```
 
-In another terminal run `curl http://localhost:8080/health`. Compare the release field with `git rev-parse --short=12 HEAD`. Stop forwarding with Ctrl+C. Delete the disposable cluster with `kind delete cluster --name deployflow` when finished.
+The demo starts a loopback API, verifies the correct build and intentionally requests a different revision. Both rounds receive HTTP 200. Only the first should pass on a responsive machine. The demo prints its temporary journal before cleanup.
 
-## Failure exercise
+## Release decisions
 
-After a successful release, change the readiness path in deploy.sh to /missing on a local practice branch, commit and rerun. The rollout should time out and attempt to restore the previous revision. Inspect it with `kubectl --context kind-deployflow rollout history deployment/deployflow`.
+```mermaid
+flowchart TD
+    A[Unit tests and image build] --> B[Roll out two replicas]
+    B --> C{Ready in 90 seconds?}
+    C -->|Yes| D[Probe one pod 20 times]
+    D --> E{Correct build and latency?}
+    E -->|Yes| F[Record acceptance]
+    E -->|No| G[Record failure]
+    C -->|No| G
+    G --> H{Prior deployment?}
+    H -->|Yes| I[Attempt rollback and wait]
+    H -->|No| J[Record missing baseline]
+```
 
-The script exits unsuccessfully even after recovery so the failed release remains visible. A fresh CI cluster has no prior revision. The script targets the dedicated kind-deployflow context only. Avoid running concurrent deployments to the same cluster.
+| Check | Decision |
+|---|---|
+| Identity | Every response must contain the Git revision and an ok status |
+| Availability | One timeout, transport error or invalid response fails the gate |
+| Tail latency | The 19th ordered duration out of 20 must be at most 500 ms |
+| Recovery | A failed candidate returns a nonzero exit even when undo succeeds |
+
+## Cluster exercise
+
+Use a clean Git checkout on Linux or macOS with Bash, Python 3.11+, Docker, kind and kubectl. Use a disposable cluster dedicated to this project.
+
+```sh
+kind create cluster --name deployflow
+bash deploy.sh
+python3 gate.py history
+kubectl --context kind-deployflow rollout history deployment/deployflow
+```
+
+For a rollback drill, first establish a good deployment. On a local practice branch change the readiness path in deploy.sh to /missing, commit and rerun. Expect a timeout followed by a rollback attempt. Check history and the pod state. When done, remove only your disposable cluster with `kind delete cluster --name deployflow`.
+
+## Evidence and boundaries
+
+The [CI workflow](.github/workflows/release.yml) creates an ephemeral kind cluster and requests seven-day retention for the SQLite journal. A fresh CI cluster cannot roll back to a previous run. Local runs append to ignored releases.sqlite. Inspect the latest 20 events with `python3 gate.py history`.
+
+The gate measures serial probes through a local port forward to one pod. It includes forwarding overhead and does not represent fleet-wide latency or production load. Rollback status confirms Kubernetes readiness only. Build failures occur before any rollout. Serialize deployments to the same cluster.
