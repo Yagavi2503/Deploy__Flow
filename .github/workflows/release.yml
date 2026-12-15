@@ -15,3 +15,10 @@ jobs:
         with:
           cluster_name: deployflow
       - run: bash deploy.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-evidence
+          path: releases.sqlite
+          if-no-files-found: ignore
+          retention-days: 7
