@@ -54,28 +54,7 @@ if ! "${k[@]}" rollout status deployment/deployflow --timeout=90s; then
   rollback
 fi
 
-# Let kubectl reserve a free port and wait for its own readiness message.
-log=$(mktemp)
-"${k[@]}" port-forward deployment/deployflow --address 127.0.0.1 :8080 >"$log" 2>&1 &
-forward=$!
-cleanup() {
-  kill "$forward" 2>/dev/null || true
-  wait "$forward" 2>/dev/null || true
-  rm -f "$log"
-}
-trap cleanup EXIT
-
-port=""
-for attempt in {1..50}; do
-  port=$(sed -nE 's/^Forwarding from 127[.]0[.]0[.]1:([0-9]+) .*/\1/p' "$log" | head -1)
-  [[ -n "$port" ]] && break
-  sleep 0.2
-done
-if [[ -z "$port" ]]; then
-  cat "$log" >&2
-  record rollout_failed
-  rollback
-fi
-if ! python3 gate.py verify --revision "$rev" --port "$port"; then
+# Validate every ready pod rather than accidentally sampling only one replica.
+if ! python3 fleet.py --revision "$rev"; then
   rollback
 fi

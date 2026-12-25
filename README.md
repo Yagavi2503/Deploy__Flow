@@ -29,7 +29,7 @@ The demo starts a loopback API, verifies the correct build and intentionally req
 flowchart TD
     A[Unit tests and image build] --> B[Roll out two replicas]
     B --> C{Ready in 90 seconds?}
-    C -->|Yes| D[Probe one pod 20 times]
+    C -->|Yes| D[Probe every ready pod 20 times]
     D --> E{Correct build and latency?}
     E -->|Yes| F[Record acceptance]
     E -->|No| G[Record failure]
@@ -43,7 +43,7 @@ flowchart TD
 |---|---|
 | Identity | Every response must contain the Git revision and an ok status |
 | Availability | One timeout, transport error or invalid response fails the gate |
-| Tail latency | The 19th ordered duration out of 20 must be at most 500 ms |
+| Tail latency | Each replica's 19th ordered duration out of 20 must be at most 500 ms |
 | Recovery | A failed candidate returns a nonzero exit even when undo succeeds |
 
 ## Cluster exercise
@@ -63,4 +63,6 @@ For a rollback drill, first establish a good deployment. On a local practice bra
 
 The [CI workflow](.github/workflows/release.yml) creates an ephemeral kind cluster and requests seven-day retention for the SQLite journal. A fresh CI cluster cannot roll back to a previous run. Local runs append to ignored releases.sqlite. Inspect the latest 20 events with `python3 gate.py history`.
 
-The gate measures serial probes through a local port forward to one pod. It includes forwarding overhead and does not represent fleet-wide latency or production load. Rollback status confirms Kubernetes readiness only. Build failures occur before any rollout. Serialize deployments to the same cluster.
+The deployment gate measures 20 serial probes through a separate loopback port forward to each of the two ready pods. It rejects incomplete replica listings, unready pods, changed pod identities during verification, and any individual pod's failed identity, availability or latency check. A nonzero fleet result triggers the existing rollback path. The journal records per-replica samples and summaries; the standalone demo still exercises the direct single-endpoint gate. It includes forwarding overhead and does not represent fleet-wide latency or production load. Rollback status confirms Kubernetes readiness only. Build failures occur before any rollout. Serialize deployments to the same cluster.
+
+The fleet selection and failure paths are unit-tested with deterministic Kubernetes command substitutes. Actual cluster execution requires Docker, kind and kubectl; do not interpret the local tests as a live cluster verification.

@@ -26,6 +26,8 @@ def probe(url, expected):
 def evaluate(samples, budget):
     if not samples or budget <= 0 or not math.isfinite(budget):
         raise ValueError("Expected measurements and a positive finite latency budget")
+    if any(not math.isfinite(ms) or ms < 0 for _, ms in samples):
+        raise ValueError("Invalid measurement duration")
     elapsed = sorted(ms for _, ms in samples)
     p95 = elapsed[math.ceil(len(samples) * .95) - 1]
     failures = sum(status != "ok" for status, _ in samples)
